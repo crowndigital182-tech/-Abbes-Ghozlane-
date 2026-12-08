@@ -101,6 +101,28 @@ jobs:
           git clone --depth 1 --branch json-c-0.17-20230812 https://github.com/json-c/json-c.git /tmp/native-deps-src/json-c
           git clone --depth 1 --branch curl-8_10_1 https://github.com/curl/curl.git /tmp/native-deps-src/curl
 
+          # json-c-0.17-20230812 still declares cmake_minimum_required(VERSION 2.8) on line 2 of
+          # apps/CMakeLists.txt even though root CMakeLists.txt already uses VERSION 3.9...3.12.
+          # Update ONLY json-c/apps/CMakeLists.txt line 2 to VERSION 3.9...3.12 so it matches
+          # json-c's root policy range and satisfies CMake 4.x on ubuntu-latest without using
+          # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 or modifying any other library's CMake files.
+          python3 -c '
+          import pathlib, re
+          p = pathlib.Path("/tmp/native-deps-src/json-c/apps/CMakeLists.txt")
+          lines = p.read_text(encoding="utf-8").splitlines(keepends=True)
+          assert len(lines) >= 2 and "cmake_minimum_required" in lines[1], f"Unexpected apps/CMakeLists.txt line 2: {lines[:2]}"
+          print("json-c apps/CMakeLists.txt:2 before:", lines[1].strip())
+          lines[1], n = re.subn(
+              r"cmake_minimum_required\s*\(\s*VERSION\s+[^)]+\)",
+              "cmake_minimum_required(VERSION 3.9...3.12)",
+              lines[1],
+              count=1,
+          )
+          assert n == 1, f"Failed to patch cmake_minimum_required on line 2: {lines[1]}"
+          p.write_text("".join(lines), encoding="utf-8")
+          print("json-c apps/CMakeLists.txt:2 after :", lines[1].strip())
+          '
+
           IFS=',' read -ra ABI_ARRAY <<< "$TARGET_ABIS"
           for RAW_ABI in "${ABI_ARRAY[@]}"; do
             ABI="$(echo "$RAW_ABI" | xargs)"
@@ -149,6 +171,7 @@ jobs:
               -DANDROID_ABI="$ABI" \
               -DANDROID_PLATFORM=android-24 \
               -DBUILD_SHARED_LIBS=OFF \
+              -DBUILD_APPS=OFF \
               -DBUILD_TESTING=OFF \
               -DDISABLE_WERROR=ON \
               -DCMAKE_INSTALL_PREFIX="$PREFIX" \
